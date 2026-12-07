@@ -10,7 +10,9 @@
 // 문단 묶기·코드·목록·글자색·바탕색·굵기·글자 크기·첫 글자 놓침 보정 수치는 맥 2차 방식과 같다 (handoff-windows-screen-translate.md).
 
 const LINE = Object.freeze({ overlap: 0.6, heightRatio: 1.5, gapMin: -0.5, gapMax: 1.6 });
-const PARA = Object.freeze({ heightRatio: 1.3, gap: 0.9, left: 1.0, color: 0.22, shortLine: 0.7 }); // heightRatio: 잰 글자 크기 비
+// heightRatio: 잰 글자 크기 비. boxRatio·sizeMax: 상자 높이 비가 boxRatio 미만이면 잰 크기 비 sizeMax 까지 같은 크기
+const PARA = Object.freeze({ heightRatio: 1.3, boxRatio: 1.15, sizeMax: 1.6, gap: 0.9, left: 1.0, color: 0.22, shortLine: 0.7 });
+const SIZE_MIN = 0.55; // 글자 크기 하한 (× 줄 상자 높이, 맥): 회색 코드 칩에서 빽빽한 띠가 얇게 잡혀 2pt 가 나왔다
 const EDGE_PT = 3; // 창 위·아래 끝에 걸린 문단은 반쯤 잘렸다고 보고 번역하지 않는다
 const BATCH = 12; // 한 번에 옮길 문단 수
 const X_HEIGHT = 0.52; // 라틴 x 높이 / 글자 크기
@@ -147,7 +149,10 @@ function background(bmp, box) {
   return best ? best.s.map((v) => Math.round(v / best.n)) : [255, 255, 255];
 }
 
-/** 글자색: 줄 가운데 60% 띠에서 바탕과 0.3 넘게 다른 화소 중, 가장 먼 것의 75% 이상만 평균 (번진 가장자리 제외) */
+/**
+ * 글자색 (맥 2026-12): 줄 가운데 60% 띠에서 바탕과 0.3 넘게 다른 화소 중 가장 먼 것의 0.6배 넘는 것(번진 가장자리 제외)을
+ * 채널별 8단계로 묶어, 가장 많은 묶음의 평균. 그냥 평균하면 링크 파랑 + 검정 글이 남색이 됐다
+ */
 function textColor(bmp, box, bg) {
   const { x0, x1 } = clampBox(bmp, box);
   const ya = Math.max(0, Math.floor(box.y + box.h * 0.2));
@@ -164,11 +169,19 @@ function textColor(bmp, box, bg) {
       }
     }
   }
-  const keep = ink.filter(([, d]) => d >= 0.75 * far);
-  if (!keep.length) return bg.reduce((a, b) => a + b, 0) / 3 > 128 ? [0, 0, 0] : [255, 255, 255];
-  const s = [0, 0, 0];
-  for (const [p] of keep) { s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; }
-  return s.map((v) => Math.round(v / keep.length));
+  const groups = new Map();
+  for (const [p, d] of ink) {
+    if (d <= 0.6 * far) continue;
+    const k = ((p[0] >> 5) << 6) | ((p[1] >> 5) << 3) | (p[2] >> 5);
+    const g = groups.get(k) ?? { n: 0, s: [0, 0, 0] };
+    g.n += 1;
+    g.s[0] += p[0]; g.s[1] += p[1]; g.s[2] += p[2];
+    groups.set(k, g);
+  }
+  let best = null;
+  for (const g of groups.values()) if (!best || g.n > best.n) best = g;
+  if (!best) return bg.reduce((a, b) => a + b, 0) / 3 > 128 ? [0, 0, 0] : [255, 255, 255];
+  return best.s.map((v) => Math.round(v / best.n));
 }
 
 /**
@@ -280,19 +293,40 @@ function measure(bmp, box, bg, text, scale) {
 const LIST_HEAD = /^\s*(?:[•·–\-*▪◦●○■□➢►]|\(?\d{1,3}[.)]|[a-zA-Z][.)])\s+/;
 const BULLET_WORD = /^[•·▪◦●○■□➢►▸‣\-–*]$/;
 const COMMENT = /^\s*(?:#|\/\/|--\s)/;
-const KEYWORD = /^\s*(?:def|return|import|from|func|function|let|var|const|class|for|while|if|elif|else|try|except|catch|public|private|static|void|int|fn|use|package|#include)\b/;
+const KEYWORD = /^\s*(?:def|return|import|from|func|function|let|var|const|class|for|while|if|elif|else|try|except|catch|print|public|private|static|void|int|fn|use|package|#include)\b/;
+const CSS_DECL = /^[a-z][a-z-]*:\s*\S[^.!?]*;$/; // margin: 0 auto;
+const CSS_VALUE = /^[a-z][a-z-]*:\s*(?:-?\d+(?:\.\d+)?(?:px|em|rem|%|pt|vh|vw|fr|deg|s|ms)?|#[0-9a-fA-F]{3,8}|auto|none)(?:\s+(?:-?\d+(?:\.\d+)?(?:px|em|rem|%|pt|vh|vw|fr|deg|s|ms)?|#[0-9a-fA-F]{3,8}|auto|none))*$/; // 값 견본 flex: 1 30px
+const OPERATOR = /<-|\|>|%>%|==|!=|=>|::/;
+const FUNCTION_WORD = /\b(?:the|of|and|is|are|to|a|an|in|that|by|for|with|as|be|this|which|it|or|we)\b/gi;
 
-/** 코드 줄: 기호 =(){};[]<> 3개 이상, 또는 키워드로 시작하고 기호 1개 이상, 또는 호출(foo(x))로 끝나며 : = ; { 가 있다 */
+/** 따옴표 안 문자열을 뺀 글 (작은따옴표는 글자 바로 뒤가 아닐 때만: it's·user's 는 남긴다) */
+const unquoted = (t) => t.replace(/"[^"]*"|“[^”]*”/g, '""').replace(/(^|[^A-Za-z])'[^']*'/g, "$1''");
+
+/**
+ * 코드 줄 (맥 순서, 2026-12): 주석 → 아님 / CSS 선언·값 견본 → 코드 / 연산자 <- |> %>% == != => :: → 코드 /
+ * 따옴표 밖 영어 기능어 3개 이상 → 글 / '=' 가 있고 4글자 넘는 낱말이 없으면 수식 → 코드 /
+ * 4낱말 이하이면서 호출 머리("print(")·")+" 끝·<tag> → 코드 / 기호 =(){};[]<> 3개 이상 + 대입·괄호류 → 코드 /
+ * 이름( 또는 이름 (낱말 로 시작 → 코드 / 코드 키워드로 시작 (기존).
+ * 그 뒤는 Windows 에만 있던 규칙 (기능어 판정 뒤라 글은 여기까지 오지 않는다): 메서드 호출·대입·기호 2개 이상
+ */
 function isCode(text) {
-  const t = String(text);
+  const t = String(text).trim();
   if (COMMENT.test(t)) return false;
-  const sym = (t.match(/[={}[\]<>;]/g) ?? []).length;
+  if (CSS_DECL.test(t) || CSS_VALUE.test(t)) return true;
+  if (OPERATOR.test(t)) return true;
+  if ((unquoted(t).match(FUNCTION_WORD) ?? []).length >= 3) return false;
+  if (t.includes('=') && !/[A-Za-z]{5,}/.test(t)) return true;
+  const words = t.split(/\s+/).filter(Boolean).length;
+  if (words <= 4 && (/[\w)]\s?\($/.test(t) || /\)\s*\+$/.test(t) || /^<\w+>$/.test(t))) return true;
+  const sym = (t.match(/[=(){};[\]<>]/g) ?? []).length;
+  if (sym >= 3 && /[={}[\]<>]|\w\(/.test(t)) return true;
+  if (/^[A-Za-z_][\w.]*\(\w/.test(t) || /^[a-z_][\w.]*\s\(\w/.test(t)) return true;
   const call = /[A-Za-z_][\w]*\(/.test(t); // 이름( — "(a)" 처럼 괄호만인 것은 아니다
-  const method = /\w\.\w+\(/.test(t); // model.update(
-  if (sym >= 2 || method) return true;
-  if (/^\s*[A-Za-z_][\w.[\]]*\s*[-+*/]?=\s*\S/.test(t)) return true; // 대입 (x = 1, lr += 0.1)
-  if (sym >= 1 && call) return true;
-  if (KEYWORD.test(t) && (sym >= 1 || call)) return true;
+  const winSym = (t.match(/[={}[\]<>;]/g) ?? []).length;
+  if (KEYWORD.test(t) && (winSym >= 1 || call)) return true;
+  if (winSym >= 2 || /\w\.\w+\(/.test(t)) return true; // model.update(
+  if (/^[A-Za-z_][\w.[\]]*\s*[-+*/]?=\s*\S/.test(t)) return true; // 대입 (learning_rate = 0.1, lr += 0.1)
+  if (winSym >= 1 && call) return true;
   return call && /[:;{]\s*$/.test(t);
 }
 
@@ -339,14 +373,17 @@ function continues(para, line) {
   const h = Math.min(last.box.h, line.box.h);
   const H = Math.max(last.box.h, line.box.h);
   // 높이 비는 OCR 상자가 아니라 잰 글자 크기로: 꼬리·윗부분 없는 짧은 끝줄("be trained.")은 상자가 낮아 1.3배로 나와 잘렸다 (100% 배율 시험)
+  // 같은 크기 (맥 2026-12): 잰 크기 비 < 1.3, 또는 상자 높이 비 < 1.15 이면서 잰 크기 비 < 1.6 (한 줄만 회색 칩 등으로 작게 잰 것)
   const sa = last.size ?? last.box.h;
   const sb = line.size ?? line.box.h;
-  if (Math.max(sa, sb) / Math.min(sa, sb) >= PARA.heightRatio) return false;
+  const sizeRatio = Math.max(sa, sb) / Math.min(sa, sb);
+  if (!(sizeRatio < PARA.heightRatio || (H / h < PARA.boxRatio && sizeRatio < PARA.sizeMax))) return false;
   const gap = line.box.y - bottom(last.box);
   if (gap < -0.3 * h || gap >= PARA.gap * H) return false;
   if (Math.abs(line.box.x - para.box.x) >= PARA.left * H && Math.abs(line.box.x - last.box.x) >= PARA.left * H) return false;
   if (dist(last.color, line.color) >= PARA.color) return false;
-  // 윗줄이 문단 폭의 70% 미만에서 . ! ? : 로 끝나면 문단 끝
+  // 윗줄이 문단 폭의 70% 미만에서 . ! ? : 로 끝나면 문단 끝. 그 밖(쉼표·이음말 and of the … 로 끝난 짧은 줄 포함)은 잇는다:
+  // 맥은 "줄 끝까지 찬 줄만 잇기" 에 쉼표·이음말 예외를 더했고(줄 끝 수식 그림을 OCR 이 못 읽음), Windows 는 처음부터 이 규칙이다
   if (/[.!?:]\s*$/.test(last.text) && last.box.w < PARA.shortLine * para.box.w) return false;
   return true;
 }
@@ -469,7 +506,7 @@ function analyze({ ocr, bitmap, scale = 1 }) {
     if (mark != null && l.kind === 'text') l.kind = 'list';
     l.box = extend(bitmap, l.box, l.color, l.bg, mark ?? -Infinity);
     const m = measure(bitmap, l.box, l.bg, l.text, scale);
-    l.size = m.size;
+    l.size = Math.max(m.size, (SIZE_MIN * l.box.h) / scale);
     l.baseline = m.baseline;
     l.ink = m.ink;
     l.cjk = m.cjk;
@@ -479,28 +516,30 @@ function analyze({ ocr, bitmap, scale = 1 }) {
   for (const l of lines) l.bold = l.ink > inkMid * 1.3;
 
   const paras = paragraphs(lines);
-  // 문단 크기: 줄별 추정의 가운데값 (두 줄이면 작은 쪽, 맥 2차), 줄 상자 높이 × 1.3 을 넘지 않게
+  // 문단 크기: 줄별 추정의 가운데값 (두 줄이면 작은 쪽, 맥 2차), 줄 상자 높이 × 0.55 ~ 1.3 안
   const sizes = harmonize(paras.map((p) => {
     const est = p.lines.length === 2 ? Math.min(...p.lines.map((l) => l.size)) : median(p.lines.map((l) => l.size));
-    return Math.min(est, (median(p.lines.map((l) => l.box.h)) / scale) * 1.3);
+    const boxH = median(p.lines.map((l) => l.box.h)) / scale;
+    return Math.max(Math.min(est, boxH * 1.3), boxH * SIZE_MIN);
   }));
   const edges = contentEdges(bitmap);
   /**
-   * 오른쪽 빈자리 (Windows 에서 더한 것): 번역이 원문보다 길 때 글자를 줄이기 전에 덮개를 오른쪽으로 넓힌다.
-   * 덮개 높이 안의 열이 모두 바탕색(차 0.08 미만)인 동안, 다른 문단에 닿기 전까지, 창 오른쪽 끝 4pt 앞까지
+   * 오른쪽 빈자리: 번역이 원문보다 길 때 글자를 줄이기 전에 덮개를 오른쪽으로 넓힌다.
+   * 덮개 높이 안의 열이 모두 바탕색(차 0.08 미만)인 동안, 다른 문단에 닿기 전까지, 창 오른쪽 끝에서 줄 높이만큼 앞까지 (맥 2026-12).
+   * 한도: 한 줄 문단은 max(폭×0.6, 줄 높이×20), 여러 줄은 폭×0.6 (짧은 단추·제목은 넓게 써야 줄어들지 않는다)
    */
-  const roomRight = (box, bg, others) => {
+  const roomRight = (box, bg, others, lineCount, lineH) => {
     const ya = Math.max(0, Math.floor(box.y));
     const yb = Math.min(bitmap.height, Math.ceil(box.y + box.h));
-    const limit = Math.min(bitmap.width - 4 * scale, ...others.filter((o) => vOverlap(o, box) > 0 && o.x >= right(box)).map((o) => o.x - 2 * scale));
+    const limit = Math.min(bitmap.width - lineH, ...others.filter((o) => vOverlap(o, box) > 0 && o.x >= right(box)).map((o) => o.x - 2 * scale));
     let x = Math.ceil(right(box));
     for (; x < limit; x++) {
       let clear = true;
       for (let y = ya; y < yb && clear; y += 2) if (dist(pixel(bitmap, x, y), bg) >= 0.08) clear = false;
       if (!clear) break;
     }
-    // 원래 폭의 1.6배까지 (맥 2차)
-    return Math.min(Math.round(0.6 * box.w), Math.max(0, x - Math.ceil(right(box)) - Math.round(2 * scale)));
+    const cap = lineCount === 1 ? Math.max(0.6 * box.w, 20 * lineH) : 0.6 * box.w;
+    return Math.min(Math.round(cap), Math.max(0, x - Math.ceil(right(box)) - Math.round(2 * scale)));
   };
   const blocks = paras.map((p, i) => {
     const h = median(p.lines.map((l) => l.box.h));
@@ -567,7 +606,7 @@ function analyze({ ocr, bitmap, scale = 1 }) {
     return Math.floor(box.x) - 1 - x;
   };
   for (const b of blocks) {
-    b.room = roomRight(b.box, b.bg, blocks.filter((o) => o !== b).map((o) => o.box));
+    b.room = roomRight(b.box, b.bg, blocks.filter((o) => o !== b).map((o) => o.box), b.lines, b.lineH);
     // 단추·칸 속 가운데 글: 한 줄이고 양옆 빈자리가 둘 다 2×줄 높이 안쪽이며 비슷하면(차 25% 안) 번역도 가운데에
     const left = roomLeft(b.box, b.bg);
     const rightRoom = b.room + Math.round(2 * scale);
@@ -595,5 +634,5 @@ function covers(block, translated) {
 module.exports = {
   LINE, PARA, BATCH, SCREEN_PROMPT, X_HEIGHT, CJK_HEIGHT,
   contentEdges, splitLine, mergeSegments, linesFromOcr, background, textColor, bullet, extend, measure, isCode, kindOf, isKorean, memoryKey, fixOcr,
-  paragraphs, joinLines, harmonize, analyze, pending, covers, union, median, dist,
+  continues, paragraphs, joinLines, harmonize, analyze, pending, covers, union, median, dist,
 };

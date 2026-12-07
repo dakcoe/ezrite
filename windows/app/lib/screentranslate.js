@@ -30,6 +30,16 @@ function sigDiff(a, b) {
   return s / a.length;
 }
 
+/**
+ * 찍기·글자 인식 실패 기록 (맥 2026-12: 시도 번호와 오류 domain/code 만): 오류 이름 / code / HRESULT(0x…) 만 남긴다.
+ * 오류 글 본문(helper stderr 등)은 남기지 않는다
+ */
+function failNote(stage, n, e) {
+  const hr = /0x[0-9A-Fa-f]{8}/.exec(String(e?.message ?? ''))?.[0];
+  const kind = [e?.name ?? 'Error', e?.code, hr].filter((v) => v != null && v !== '').join('/');
+  return `${stage} 실패 (${n}번째): ${kind}`;
+}
+
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 class ScreenTranslate extends EventEmitter {
@@ -92,6 +102,7 @@ class ScreenTranslate extends EventEmitter {
     this.reading = null;
     this.again = false;
     this.reads = 0;
+    this.readFails = 0; // 찍기·읽기 연속 실패 (기록의 시도 번호)
     this.started = Date.now();
     log.info('화면 번역', '시작');
     this.watcher = this.watch(target.hwnd, (line) => this.onWatch(line));
@@ -180,16 +191,21 @@ class ScreenTranslate extends EventEmitter {
       const t0 = Date.now();
       let shot;
       let result;
+      let stage = '찍기';
       try {
         shot = await this.grab(target.hwnd);
         if (this.target !== target) return;
+        stage = '글자 인식';
         const ocr = await this.ocr(shot.file);
+        stage = '나누기';
         result = ST.analyze({ ocr, bitmap: shot.bitmap, scale: this.scaleOf(shot.rect) });
       } catch (e) {
-        log.warn('화면 번역', `찍기·읽기 실패: ${log.err(e)}`);
+        this.readFails += 1;
+        log.warn('화면 번역', failNote(stage, this.readFails, e));
         this.dirty = true; // 다음 지켜보기 줄에서 다시
         return;
       }
+      this.readFails = 0;
       if (this.target !== target) return;
       this.reads += 1;
       this.shot = shot.rect;
@@ -278,4 +294,4 @@ class ScreenTranslate extends EventEmitter {
   }
 }
 
-module.exports = { ScreenTranslate, sigDiff, CHANGE };
+module.exports = { ScreenTranslate, sigDiff, failNote, CHANGE };

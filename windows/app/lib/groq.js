@@ -94,12 +94,21 @@ function translationInput(lines, context = []) {
  * "N. 번역" 줄들 → 입력과 같은 길이의 배열. 응답에서 못 찾은 줄은 null.
  * context: 앞줄을 함께 보냈다. 모델이 앞줄을 1번으로 옮겨 1..count+1 이 빠짐없이 오면 한 줄 밀린 것으로 보고 첫 줄을 버린다
  */
+/**
+ * "N. 원문 → N. 번역" (또는 "->") 꼴이면 화살표 + 같은 번호 뒤만 번역이다 (맥 GroqClient.parse).
+ * Claude haiku 가 화면 번역에서 "2. Date [!] → 2. 날짜 [!]" 처럼 원문까지 돌려줘 그대로 덮였다. 번호가 다르면 번역 속 화살표로 본다
+ */
+function afterArrow(n, text) {
+  const m = new RegExp(`(?:→|->)\\s*${n}\\.\\s*(\\S.*)$`).exec(text);
+  return m ? trimWs(m[1]) : text;
+}
+
 function parseTranslation(out, count, { context = false } = {}) {
   if (context) {
     const nums = new Map();
     for (const raw of String(out).split(/\r?\n/)) {
       const m = /^\s*(\d+)\.\s*(\S.*)$/.exec(raw);
-      if (m) nums.set(Number(m[1]), m[2]);
+      if (m) nums.set(Number(m[1]), afterArrow(m[1], m[2]));
     }
     const shifted = nums.size === count + 1 && [...Array(count + 1).keys()].every((i) => nums.has(i + 1));
     if (shifted) return Array.from({ length: count }, (_, i) => trimWs(nums.get(i + 2)) || null);
@@ -114,7 +123,7 @@ function parseTranslation(out, count, { context = false } = {}) {
     if (!/^[+-]?\d+$/.test(head)) continue; // Swift Int(String)
     const n = Number(head);
     if (n < 1 || n > count) continue;
-    const text = trimWs(line.slice(dot + 1));
+    const text = afterArrow(n, trimWs(line.slice(dot + 1)));
     if (text) result[n - 1] = text;
   }
   return result;

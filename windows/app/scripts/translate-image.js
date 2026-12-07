@@ -110,7 +110,7 @@ async function one(file, win, truthAll) {
     translated: items.length,
     translateMs: trMs,
     failed,
-    painted: drawn.done.map((d) => `${d.size.toFixed(1)}${d.overflow ? '!' : ''}${d.widened ? '→' : ''}/${d.lines}줄`),
+    painted: drawn.done.map((d) => `${d.size.toFixed(1)}${d.skipped ? '×' : d.overflow ? '!' : ''}${d.widened ? '→' : ''}/${d.lines}줄`),
     scroll: { first: firstKeys.length, kept },
   };
   // 글자 크기 추정 오차 (truth.json)

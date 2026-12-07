@@ -438,3 +438,11 @@ test('번역 요청: 앞줄이 있으면 밀린 응답도 제자리로 (GroqClie
 test('번역 프롬프트: 앞줄(Previous)은 옮기지 말고 1번은 첫 번호 줄이라고 못 박는다 (맥과 같은 문장)', () => {
   assert.ok(GroqClient.TRANSLATE_PROMPT.endsWith('No notes. Never output the Previous line; "1." is the first numbered line.'));
 });
+
+test('parseTranslation: "N. 원문 → N. 번역" 꼴이면 화살표+같은 번호 뒤만 번역으로 (맥 GroqClient.parse, Claude haiku 실측)', () => {
+  assert.deepEqual(parseTranslation('1. Date [!] → 1. 날짜 [!]\n2. Name -> 2. 이름', 2), ['날짜 [!]', '이름']);
+  // 번호가 다르거나 화살표 뒤에 번호가 없으면 그대로 (번역 안의 화살표)
+  assert.deepEqual(parseTranslation('1. A → 2. B\n2. 입력 → 출력', 2), ['A → 2. B', '입력 → 출력']);
+  // 앞줄 밀림 처리와 함께
+  assert.deepEqual(parseTranslation('1. 앞\n2. Go → 2. 가기\n3. 나', 2, { context: true }), ['가기', '나']);
+});

@@ -195,3 +195,30 @@ test('연달아 실패하면 3·6·12·24·30초로 쉬는 시간을 늘리고, 
   await r.tx.read();
   assert.equal(r.calls.translate.length, n);
 });
+
+test('찍기·글자 인식 실패 기록: 시도 번호와 오류 종류(이름·HRESULT·code)만, 오류 글 본문은 남기지 않는다 (맥과 같다)', () => {
+  const { failNote } = require('../lib/screentranslate');
+  const e = new Error('OCR failed 0x80070005 near "Secret screen words"');
+  const note = failNote('글자 인식', 2, e);
+  assert.equal(note, '글자 인식 실패 (2번째): Error/0x80070005');
+  assert.ok(!/Secret|screen words/.test(note));
+  const t = Object.assign(new TypeError('x is not a function'), { code: 'ERR_X' });
+  assert.equal(failNote('찍기', 1, t), '찍기 실패 (1번째): TypeError/ERR_X');
+});
+
+test('찍기·읽기가 연달아 실패하면 시도 번호가 늘고, 한 번 되면 다시 1부터', async () => {
+  const r = rig();
+  let bad = 2;
+  r.tx.ocr = async () => {
+    if (bad-- > 0) throw new Error('boom');
+    return OCR.slide;
+  };
+  r.tx.start({ hwnd: '1', title: 't' });
+  await settle();
+  assert.equal(r.tx.readFails, 1);
+  await r.tx.read();
+  assert.equal(r.tx.readFails, 2);
+  await r.tx.read();
+  assert.equal(r.tx.readFails, 0);
+  r.tx.stop();
+});

@@ -35,7 +35,8 @@
 
   /**
    * 크기 맞추기. measureAt(글, 크기px) → 폭. 원래 크기부터 0.5pt 씩 줄여 덮개 안에 들어가는 첫 크기, 60% 까지.
-   * 그래도 안 들어가면 60% 로 (overflow: true)
+   * 그래도 안 들어가면 60% 로 (overflow: true). 그때 글 높이가 덮개 + 0.3줄을 넘으면 skip: 덮지 않는다
+   * (맥 2026-12: 잘린 번역을 덮느니 원문을 보인다. 다시 그릴 때마다 되풀이되어 기록은 남기지 않는다)
    */
   function fit(block, text, scale, measureAt) {
     const full = block.size * scale;
@@ -50,11 +51,14 @@
         // 첫 줄은 원래 글자 줄에, 다음 줄은 줄 간격대로. 마지막 줄 아래(0.22×크기)가 덮개 안에 들어와야 한다
         const need = (block.baseline ?? block.box.y + s) - block.box.y + (lines.length - 1) * lineHeight + s * 0.22;
         const wide = Math.max(...lines.map((t) => measureAt(t, s)));
-        last = { size: s, lines, lineHeight, width: Math.max(block.box.w, Math.min(width, Math.ceil(wide))), overflow: need > block.box.h + 0.5 * scale };
+        last = {
+          size: s, lines, lineHeight, width: Math.max(block.box.w, Math.min(width, Math.ceil(wide))), overflow: need > block.box.h + 0.5 * scale, skip: false,
+        };
         if (!last.overflow) return last;
+        last.skip = need > block.box.h + 0.3 * lineHeight;
       }
     }
-    return last ?? { size: full, lines: [text], lineHeight: full * block.lineGap, width: block.box.w, overflow: true };
+    return last ?? { size: full, lines: [text], lineHeight: full * block.lineGap, width: block.box.w, overflow: true, skip: true };
   }
 
   const css = (c) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
@@ -69,6 +73,10 @@
         return ctx.measureText(t).width;
       };
       const f = fit(block, text, scale, measureAt);
+      if (f.skip) {
+        done.push({ size: f.size / scale, lines: f.lines.length, overflow: true, widened: false, skipped: true });
+        continue;
+      }
       const b = { ...block.box, w: f.width };
       ctx.fillStyle = css(block.bg);
       ctx.fillRect(b.x, b.y, b.w, b.h);
@@ -85,7 +93,7 @@
       const x = block.center ? b.x + b.w / 2 : b.x;
       f.lines.forEach((t, i) => ctx.fillText(t, x, first + i * f.lineHeight));
       ctx.restore();
-      done.push({ size: f.size / scale, lines: f.lines.length, overflow: f.overflow, widened: f.width > block.box.w });
+      done.push({ size: f.size / scale, lines: f.lines.length, overflow: f.overflow, widened: f.width > block.box.w, skipped: false });
     }
     return done;
   }

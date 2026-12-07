@@ -218,3 +218,101 @@ test('잘림 판단 (맥과 맞춤): 창 위 끝도 경계, 사이에 다른 인
   assert.equal(ST.contentEdges(bar).top, 52);
   assert.equal(ST.analyze({ ocr: { lines: [below] }, bitmap: bar, scale: 1 }).blocks[0].cut, false);
 });
+
+// ── 맥 work-02 화면 번역 보정 (2026-12) ──
+
+test('isCode (맥 순서): CSS 선언·값 견본, 연산자(<- |> %>% == != => ::), 수식, 짧은 호출 머리, 기호+괄호, 이름( 시작', () => {
+  for (const t of ['margin: 0 auto;', 'color: red;', 'flex: 1 30px', 'x <- c(1, 2)', 'df %>% filter(x)', 'a == b', 'std::vector',
+    'a + b = c', 'print(', 'foo() +', '<div>', 'print("the end of the line is a test")', 'plot (x, y)', 'np.mean(x)']) {
+    assert.equal(ST.isCode(t), true, t);
+  }
+});
+
+test('isCode (맥 순서): 주석은 코드가 아니고, 따옴표 밖 영어 기능어 3개 이상이면 글 (기호가 있어도)', () => {
+  for (const t of ['# x = 1', '// a == b', 'Press <Enter> to save the file and close the window',
+    'Set the width of the box to 100px; it is the default.', 'Results (see Table 2) improve.', 'Figure 3. (a) training loss; (b) validation loss']) {
+    assert.equal(ST.isCode(t), false, t);
+  }
+});
+
+const blank = (W, H) => ({ width: W, height: H, data: Buffer.alloc(W * H * 4, 255) });
+function fill(bmp, x0, x1, y0, y1, [r, g, b]) {
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * bmp.width + x) * 4;
+      bmp.data[i] = b; bmp.data[i + 1] = g; bmp.data[i + 2] = r;
+    }
+  }
+}
+
+test('글자색: 바탕과 먼 화소를 채널별 8단계로 묶어 가장 많은 묶음의 평균 (링크 파랑 + 검정이 남색이 되지 않게)', () => {
+  const bmp = blank(200, 40);
+  fill(bmp, 10, 130, 10, 30, [0, 0, 0]); // 검정 글자 (더 많다)
+  fill(bmp, 130, 190, 10, 30, [20, 60, 230]); // 링크 파랑
+  const c = ST.textColor(bmp, { x: 5, y: 5, w: 190, h: 30 }, [255, 255, 255]);
+  assert.deepEqual(c, [0, 0, 0]);
+  const blueMore = blank(200, 40);
+  fill(blueMore, 10, 60, 10, 30, [0, 0, 0]);
+  fill(blueMore, 60, 190, 10, 30, [20, 60, 230]);
+  assert.deepEqual(ST.textColor(blueMore, { x: 5, y: 5, w: 190, h: 30 }, [255, 255, 255]), [20, 60, 230]);
+});
+
+test('글자 크기 하한: 줄 상자 높이 0.55배 밑으로 내려가지 않는다 (회색 코드 칩에서 2pt 나오던 것)', () => {
+  const bmp = blank(400, 100);
+  fill(bmp, 20, 200, 49, 51, [0, 0, 0]); // 2px 짜리 가는 띠 → 그대로 재면 2 / 0.52 ≈ 4px
+  const b = ST.analyze({ ocr: { lines: [{ text: 'tiny chip text', x: 20, y: 40, w: 180, h: 20, words: [] }] }, bitmap: bmp, scale: 1 }).blocks[0];
+  assert.ok(b.size >= 0.55 * 20 - 1e-9, `크기 ${b.size}`);
+});
+
+test('문단 잇기 크기 같음: 잰 크기 비 <1.3, 또는 상자 높이 비 <1.15 이면서 크기 비 <1.6. 쉼표·이음말로 끝난 짧은 윗줄도 잇는다', () => {
+  const line = (text, y, size, h = 20, w = 300) => ({ text, kind: 'text', box: { x: 10, y, w, h }, size, color: [0, 0, 0] });
+  const para = (l) => ({ kind: 'text', lines: [l], box: { ...l.box } });
+  // 상자는 같은데 잰 크기가 1.45 배 (한 줄이 회색 칩 때문에 작게 잼) → 같은 크기
+  assert.equal(ST.continues(para(line('first line of the text', 10, 10)), line('second line goes on', 33, 14.5)), true);
+  // 상자 높이도 1.3 배 다르면 다른 크기 (제목과 본문)
+  assert.equal(ST.continues(para(line('A heading here', 10, 10, 20)), line('body text below', 33, 14.5, 26)), false);
+  // 크기 비 1.6 넘으면 상자가 같아도 다른 크기
+  assert.equal(ST.continues(para(line('first line of the text', 10, 10)), line('second line goes on', 33, 17)), false);
+  // 윗줄이 짧아도 쉼표·이음말로 끝나면 이어진 줄 (줄 끝 수식 그림을 OCR 이 못 읽음)
+  assert.equal(ST.continues({ ...para(line('where the loss is given by,', 10, 10, 20, 120)), box: { x: 10, y: 10, w: 300, h: 20 } }, line('and the gradient follows.', 33, 10)), true);
+  assert.equal(ST.continues({ ...para(line('we compute the sum of', 10, 10, 20, 120)), box: { x: 10, y: 10, w: 300, h: 20 } }, line('all terms in the batch.', 33, 10)), true);
+});
+
+test('넓히기: 한 줄 문단은 max(폭×0.6, 줄높이×20) 까지 오른쪽 빈 바탕으로, 여러 줄은 폭×0.6, 창 오른쪽 끝에서 줄 높이만큼 떨어진다', () => {
+  const bmp = blank(1200, 200);
+  fill(bmp, 20, 80, 44, 56, [0, 0, 0]);
+  const one = ST.analyze({ ocr: { lines: [{ text: 'Save it', x: 20, y: 40, w: 60, h: 20, words: [] }] }, bitmap: bmp, scale: 1 }).blocks[0];
+  assert.ok(one.room > 0.6 * one.box.w + 50, `한 줄 넓히기 ${one.room}`);
+  assert.ok(one.room <= 20 * one.lineH, `한도 ${one.room}`);
+  const narrow = blank(200, 200);
+  fill(narrow, 20, 80, 44, 56, [0, 0, 0]);
+  const edge = ST.analyze({ ocr: { lines: [{ text: 'Save it', x: 20, y: 40, w: 60, h: 20, words: [] }] }, bitmap: narrow, scale: 1 }).blocks[0];
+  assert.ok(edge.box.x + edge.box.w + edge.room <= 200 - edge.lineH, `창 끝 여백 ${edge.box.x + edge.box.w + edge.room}`);
+  const two = blank(1200, 200);
+  fill(two, 20, 220, 44, 56, [0, 0, 0]);
+  fill(two, 20, 220, 69, 81, [0, 0, 0]);
+  const lines = [{ text: 'first line of a paragraph', x: 20, y: 40, w: 200, h: 20, words: [] }, { text: 'second line of a paragraph', x: 20, y: 65, w: 200, h: 20, words: [] }];
+  const multi = ST.analyze({ ocr: { lines }, bitmap: two, scale: 1 }).blocks[0];
+  assert.equal(multi.lines, 2);
+  assert.ok(multi.room <= Math.round(0.6 * multi.box.w), `여러 줄 ${multi.room}`);
+});
+
+test('그리기: 60% 까지 줄여도 안 들어가면(글 높이 > 상자 + 0.3줄) 덮지 않는다, 조금 넘치는 것은 그대로 그린다', () => {
+  const at = (t, s) => [...t].length * s;
+  const block = { size: 10, lineGap: 1.25, box: { x: 0, y: 0, w: 50, h: 16 }, baseline: 9, room: 0, bg: [255, 255, 255], color: [0, 0, 0] };
+  const little = P.fit(block, '가나다라마바사아자차카타파하가나', 1, at); // 6px 두 줄: 9 + 7.5 + 1.32 = 17.8 > 16.5, ≤ 16 + 2.25
+  assert.equal(little.overflow, true);
+  assert.equal(little.skip, false);
+  const much = P.fit({ ...block, box: { ...block.box, h: 12 } }, '가나다라마바사아자차카타파하가나다라마바사아자차카타파하', 1, at);
+  assert.equal(much.skip, true);
+  // paint: 덮지 않는 것은 바탕도 칠하지 않는다
+  const fills = [];
+  const ctx = {
+    font: '', fillStyle: '', textBaseline: '', textAlign: '',
+    measureText(t) { return { width: [...t].length * Number(/(\d+(?:\.\d+)?)px/.exec(this.font)[1]) }; },
+    fillRect: (...a) => fills.push(a), fillText: () => {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {},
+  };
+  const done = P.paint(ctx, [{ block: { ...block, box: { ...block.box, h: 12 } }, text: '가나다라마바사아자차카타파하가나다라마바사아자차카타파하' }, { block, text: '가나' }], 1);
+  assert.deepEqual(done.map((d) => d.skipped), [true, false]);
+  assert.equal(fills.length, 1);
+});
