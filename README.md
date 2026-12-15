@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dakcoe/ezrite/releases/download/v1.3.3/Ezrite-1.3.3.dmg"><img src="docs/download-mac.svg" width="280" alt="macOS 다운로드 (1.3.3 DMG)"></a>
+  <a href="https://github.com/dakcoe/ezrite/releases/download/v1.4.0/Ezrite-1.4.0.dmg"><img src="docs/download-mac.svg" width="280" alt="macOS 다운로드 (1.4.0 DMG)"></a>
   &nbsp;&nbsp;
   <a href="https://github.com/dakcoe/ezrite/releases/download/v1.3.3/Ezrite-Setup-1.3.3.exe"><img src="docs/download-windows.svg" width="280" alt="Windows 다운로드 (1.3.3 설치 파일)"></a>
 </p>
@@ -27,7 +27,7 @@
 <p align="center">
   <a href="https://github.com/dakcoe/ezrite/releases/latest"><img src="https://img.shields.io/github/v/release/dakcoe/ezrite?label=release&color=2458f2" alt="최신 버전"></a>
   <a href="https://github.com/dakcoe/ezrite/releases"><img src="https://img.shields.io/github/downloads/dakcoe/ezrite/total?color=2458f2" alt="내려받은 수"></a>
-  <a href="#환경"><img src="https://img.shields.io/badge/macOS-13%2B%20·%20Apple%20칩%20·%20Intel-black" alt="macOS 13 이상, Apple 칩과 Intel"></a>
+  <a href="#환경"><img src="https://img.shields.io/badge/macOS-14%2B%20·%20Apple%20칩%20·%20Intel-black" alt="macOS 14 이상, Apple 칩과 Intel"></a>
   <a href="#환경"><img src="https://img.shields.io/badge/Windows-10%20·%2011%20(64비트)-0078d4" alt="Windows 10, 11 64비트"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT 라이선스"></a>
 </p>
@@ -60,6 +60,7 @@ https://github.com/user-attachments/assets/b86042f0-8575-4644-ba03-9b57968179bc
 - **소리 출처를 골라서.** 시스템 전체 소리, 크롬·줌 같은 특정 앱, 마이크 가운데 고릅니다. 앱을 고르면 그 앱 소리만 받아 다른 소리가 섞이지 않습니다.
 - **내 목소리도 함께.** 온라인 수업에서 내가 발표하거나 질문한 말도 같이 받아 적습니다.
 - **일시정지와 이어 쓰기.** 녹음 중에 소리 출처나 언어를 바꿔도 같은 기록에 이어집니다.
+- **(Mac) 이 컴퓨터에서 받아 적기.** 설정에서 받아쓰기를 `Local (Transcribe 2 Nano)` 로 고르고 [모델 받기] 를 누르면 약 600 MB 를 한 번 받아, 소리를 밖으로 보내지 않고 받아 적습니다. 요청 한도도 없습니다.
 - **지어낸 문장 거르기.** 조용한 구간에서 받아쓰기 AI 가 지어내는 흔한 문장을 걸러 냅니다.
 - **작은 창.** 최근 한 줄과 번역만 보이는 작은 띠로 줄여 강의 화면을 가리지 않습니다.
 
@@ -110,12 +111,12 @@ https://github.com/user-attachments/assets/b86042f0-8575-4644-ba03-9b57968179bc
 ## 개인정보
 
 - API 키와 기록은 **내 컴퓨터에만** 저장됩니다. Ezrite 계정도, 사용 기록 수집도 없습니다.
-- 받아쓰기·번역에는 소리와 글자가, 설명 버튼을 누를 때는 그 순간의 화면이 고른 AI 서비스로 전송됩니다. 누르기 전에 개인 창은 가려 주세요.
+- 받아쓰기·번역에는 소리와 글자가(Mac 에서 받아쓰기를 Local 로 고르면 소리는 보내지 않습니다), 설명 버튼을 누를 때는 그 순간의 화면이 고른 AI 서비스로 전송됩니다. 누르기 전에 개인 창은 가려 주세요.
 - (Mac) 화면 녹화 권한은 다른 앱의 **소리를 받는 데만** 씁니다. 화면을 저장하지 않습니다.
 
 ## 환경
 
-- macOS 13 (Ventura) 이상. Apple 칩과 Intel 모두 지원 (Intel 은 대략 2017년 이후 모델)
+- macOS 14 (Sonoma) 이상. Apple 칩과 Intel 모두 지원 (Intel 은 대략 2017년 이후 모델). 1.3.3 까지는 macOS 13
 - Windows 10·11 64비트. 크롬·줌 같은 프로그램 소리만 골라 받기는 Windows 11 에서 됩니다 (Windows 10 은 마이크)
 - 무료 [Groq](https://console.groq.com/keys) 키
 
