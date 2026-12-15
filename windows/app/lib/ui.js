@@ -29,6 +29,8 @@ function parseDevEnv(env) {
   const scroll = Number(String(env.EZRITE_SHOT_SCROLL ?? '').trim() || NaN);
   const dockOnly = String(env.EZRITE_DOCK_ONLY ?? '').split(',').map((v) => Number(v.trim())).filter((n) => Number.isInteger(n) && n > 0);
   const updateExe = String(env.EZRITE_UPDATE_EXE ?? '').trim();
+  const batch = Number(String(env.EZRITE_BATCH_SECONDS ?? '').trim() || NaN);
+  const fakeMs = Number(String(env.EZRITE_FAKE_GROQ_MS ?? '').trim() || NaN);
   return {
     preview: PREVIEWS.includes(preview) ? preview : null,
     theme: THEMES.includes(theme) ? theme : 'system',
@@ -51,6 +53,10 @@ function parseDevEnv(env) {
     dockOnly: dockOnly.length ? dockOnly : null,
     // 앱 안 업데이트 시험용 (1.2.4): [업데이트] 가 받지 않고 이 로컬 설치 파일(Ezrite-Setup-<버전>.exe)을 쓴다
     updateExe: updateExe || null,
+    // 받아쓰기 묶음 길이(초, 0 넘고 60 까지). 기본 60 (1.4.0). 화면 흐름 시험이 배속 소리로 줄을 빨리 보려고 짧게 쓴다
+    batchSeconds: batch > 0 && batch <= 60 ? batch : null,
+    // 가짜 Groq 응답까지 걸리는 시간(ms, 0~5000). 없으면 400
+    fakeGroqMs: Number.isInteger(fakeMs) && fakeMs >= 0 && fakeMs <= 5000 ? fakeMs : null,
     updateNow: ['1', 'true'].includes(norm(env.EZRITE_UPDATE_NOW)), // 새 버전 띠가 뜨면 [업데이트] 를 한 번 누른다 (자동 시험용)
     script: parseScript(env.EZRITE_SCRIPT), // 멈춤 시험 (1.3.2, 맥 EZRITE_SCRIPT=hang@8=5)
   };

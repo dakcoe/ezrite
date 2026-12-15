@@ -52,6 +52,7 @@ function rig(opts = {}) {
     dir,
     fetch: opts.fetch ?? fakeFetch(),
     busy: opts.busy ?? (() => false),
+    ...(opts.settle ? { settle: opts.settle } : {}),
     localExe: opts.localExe ?? null,
     spawn: (file, args, o) => {
       if (opts.spawnFails) throw new Error('spawn EACCES');
@@ -82,6 +83,23 @@ test('[업데이트]: GitHub 에서 받아 크기를 맞춰 보고, 설치를 �
   assert.equal(r.changes.at(-1).phase, 'installing');
   assert.ok(r.changes.some((s) => s.percent === 100));
   assert.equal(r.u.status().phase, 'installing');
+});
+
+test('1.4.0: 설치기를 띄우기 전에 마지막 받아쓰기 묶음을 기다린다 (그사이 녹음을 시작하면 설치하지 않는다)', async () => {
+  let release;
+  const order = [];
+  const r = rig({ settle: () => new Promise((res) => { order.push('settle'); release = res; }) });
+  const p = r.u.install(INSTALLER);
+  await new Promise((res) => setTimeout(res, 50));
+  assert.deepEqual(order, ['settle']);
+  assert.equal(r.spawned.length, 0, '묶음 글이 오르기 전에는 띄우지 않는다');
+  release();
+  await p;
+  assert.equal(r.spawned.length, 1);
+  let recording = false;
+  const r2 = rig({ busy: () => recording, settle: async () => { recording = true; } });
+  await r2.u.install(INSTALLER);
+  assert.equal(r2.spawned.length, 0);
 });
 
 test('[업데이트]: 녹음 중이면 받지도 설치하지도 않고 띠에 기다리라고', async () => {

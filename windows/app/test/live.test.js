@@ -144,6 +144,23 @@ test('녹음 중 출처를 바꾸면 새로 열고 바꾼 자리를 남긴다', 
   assert.match(session.state.entries.at(-1).original, /소리 출처 → 기본 마이크$/);
 });
 
+test('1.4.0 묶음: 말이 이어지는 동안은 보내지 않고, 출처를 바꾸면 앞 출처 마지막 발화까지 보낸 뒤 그 글 아래에 자리 줄', async () => {
+  const { session, transcriber, source, groq } = setup({ texts: ['words before the switch'] });
+  session.start({ pid: 1 });
+  source.last().cb.onData(silence(0.3));
+  source.last().cb.onData(speech(1.5));
+  source.last().cb.onData(silence(2.2)); // 발화 하나 끝남 — 묶음에 모으기만
+  source.last().cb.onData(speech(1.0)); // 다음 발화 말하는 중
+  await new Promise((r) => setImmediate(r));
+  assert.equal(groq.calls, 0, '1분 안쪽은 모은다');
+  session.switchSource({ mic: 'm1' }, '기본 마이크');
+  await transcriber.idle();
+  assert.equal(groq.calls, 1, '앞 출처의 두 발화를 한 번에');
+  assert.deepEqual(session.state.entries.map((e) => e.kind), ['text', 'gap']);
+  assert.match(session.state.entries[1].original, /소리 출처 → 기본 마이크$/);
+  session.stop();
+});
+
 test('녹음 중이 아니면 출처·언어를 바꿔도 줄을 남기지 않는다', () => {
   const { session, source } = setup();
   session.switchSource({ mic: 'm1' }, '기본 마이크');
@@ -392,6 +409,8 @@ test('쉬는 중에 소리가 끊겨 다시 붙이면 쉬던 것을 거기서 �
   await source.last().cb.onEnd('장치 빠짐');
   assert.equal(session.state.quietPaused, false);
   assert.ok(session.state.startedAt != null);
+  await transcriber.idle(); // 1.4.0: 자리 줄은 끊기기 전 묶음 글이 줄에 오른 뒤에 쓰인다
+  assert.equal(transcriber.entries[0].kind, 'text');
   const gaps = transcriber.entries.filter((e) => e.kind === 'gap').map((e) => e.original);
   assert.equal(gaps.length, 3);
   assert.match(gaps[0], /말소리가 없어 자동 일시정지$/);

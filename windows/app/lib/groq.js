@@ -13,7 +13,6 @@
 const { randomUUID } = require('node:crypto');
 const Hallucination = require('./hallucination');
 const Usage = require('./usage');
-const { encodeWav } = require('./wav');
 const { suffix, trimWs, trimWsNl, parseDoubleStrict } = require('./text');
 
 const WHISPER_MODELS = Object.freeze(['whisper-large-v3', 'whisper-large-v3-turbo']);
@@ -339,26 +338,6 @@ class GroqClient {
       if (fixed != null) return String(fixed);
     }
     throw new GroqError(redact(`Groq 오류 ${status}: ${typeof err?.message === 'string' ? err.message : ''}`, key));
-  }
-
-  /**
-   * 앱을 켤 때 모델마다 남은 한도를 알아 둔다. 모델마다 하루 한도에서 1회씩 쓴다
-   * (채팅은 1토큰짜리 요청, 받아쓰기는 0.3초 무음). 실패는 무시한다.
-   */
-  async probeLimits() {
-    const key = this.getKey();
-    if (!key) return;
-    for (const model of [...CHAT_MODELS, VISION_MODEL]) {
-      try {
-        await this.chat({ model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 }, key);
-      } catch { /* 한도만 알면 된다 */ }
-    }
-    const silence = encodeWav(new Float32Array(4800));
-    for (const model of WHISPER_MODELS) {
-      try {
-        await this.sendOnce(silence, model, key, 'ko', '');
-      } catch { /* 한도만 알면 된다 */ }
-    }
   }
 }
 

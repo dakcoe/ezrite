@@ -53,19 +53,30 @@ function respond(body, limit, remaining, delayMs) {
   return new Promise((r) => setTimeout(() => r(res), delayMs));
 }
 
+/** multipart 본문 안 WAV(16kHz mono 16bit)의 길이(초). 못 찾으면 0 */
+function wavSeconds(body) {
+  const buf = Buffer.isBuffer(body) ? body : body instanceof Uint8Array ? Buffer.from(body) : null;
+  const at = buf ? buf.indexOf('RIFF') : -1;
+  if (at < 0 || buf.length < at + 44) return 0;
+  return buf.readUInt32LE(at + 40) / (16000 * 2);
+}
+
 /** 가짜 fetch. delayMs: 응답까지 걸리는 시간 (실제처럼 "받아 적는 중…"이 잠깐 보이게) */
 function fakeFetch({ delayMs = 400 } = {}) {
   let n = 0;
   const left = { audio: 2000, chat: 1000 };
   return async (url, init) => {
     if (url === GroqClient.TRANSCRIBE_URL) {
-      const [text] = SAMPLE_LINES[n % SAMPLE_LINES.length];
-      n += 1;
+      // 1.4.0: 1분 묶음(이어 붙인 발화)이 오므로 소리 5초마다 한 구간씩 돌려준다 (실제처럼 묶음 하나에서 줄이 여러 개)
+      const secs = wavSeconds(init?.body) || 6;
+      const segments = [];
+      for (let at = 0; at < secs; at += 5) {
+        const [text] = SAMPLE_LINES[n % SAMPLE_LINES.length];
+        n += 1;
+        segments.push({ text: ` ${text}`, start: at, end: Math.min(at + 4.5, secs), no_speech_prob: 0.01 });
+      }
       left.audio -= 1;
-      return respond({
-        text, duration: 6,
-        segments: [{ text: ` ${text}`, start: 0, end: 6, no_speech_prob: 0.01 }],
-      }, 2000, left.audio, delayMs);
+      return respond({ text: segments.map((x) => x.text).join(''), duration: secs, segments }, 2000, left.audio, delayMs);
     }
     if (url === GroqClient.CHAT_URL) {
       // 요청 본문의 "N. 원문" 줄(GroqClient.translationInput 형식)을 읽어 같은 번호로 돌려준다
@@ -90,4 +101,4 @@ function fakeFetch({ delayMs = 400 } = {}) {
   };
 }
 
-module.exports = { fakeFetch, SAMPLE_LINES };
+module.exports = { fakeFetch, SAMPLE_LINES, wavSeconds };

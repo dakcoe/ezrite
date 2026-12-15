@@ -69,9 +69,12 @@ class SelfUpdate {
   /**
    * dir: 작업 폴더 (%LOCALAPPDATA%\ezrite-updater). busy(): 녹음 중인가. localExe: EZRITE_UPDATE_EXE (받지 않고 복사).
    * spawn(file, args, opts) → { unref() }, quit(): 앱 끝내기, onChange(status): 띠에 알리기
+   * settle(): 설치기를 띄우기 직전에 기다릴 것 (1.4.0: 정지로 보낸 마지막 받아쓰기 묶음이 기록에 오를 때까지)
    */
-  constructor({ current, dir, fetch = globalThis.fetch, busy = () => false, localExe = null, spawn, quit, onChange = () => {} }) {
-    Object.assign(this, { current, dir, fetch, busy, localExe, spawn, quit, onChange });
+  constructor({
+    current, dir, fetch = globalThis.fetch, busy = () => false, settle = async () => {}, localExe = null, spawn, quit, onChange = () => {},
+  }) {
+    Object.assign(this, { current, dir, fetch, busy, settle, localExe, spawn, quit, onChange });
     this.state = { phase: null, percent: null, error: null, detail: null, waiting: null };
     this.ready = null; // 받아서 확인까지 마친 설치 파일 (녹음 때문에 멈췄으면 다음엔 다시 받지 않는다)
   }
@@ -112,6 +115,7 @@ class SelfUpdate {
       return;
     }
     this.ready = file;
+    await this.settle();
     if (this.busy()) {
       log.info('업데이트', '받은 뒤 녹음 중이라 설치를 미룸');
       this.set({ phase: null, percent: null, waiting: WAIT_RECORDING });

@@ -334,7 +334,7 @@ function refreshFooter() {
 
 const groq = new GroqClient({
   // EZRITE_FAKE_GROQ: 네트워크에 나가지 않는 가짜 응답 (키 없이 화면 확인용)
-  fetch: dev.fakeGroq ? fakeFetch() : globalThis.fetch,
+  fetch: dev.fakeGroq ? fakeFetch(dev.fakeGroqMs != null ? { delayMs: dev.fakeGroqMs } : {}) : globalThis.fetch,
   getKey: () => (dev.fakeGroq ? 'fake-key' : keystore.read('groq')),
   onUsage: (model, u) => {
     usage[model] = u;
@@ -357,6 +357,7 @@ const transcriber = new Transcriber({
   }),
   language: () => languageCode(state.language),
   autoTranslate: () => state.options.autoTranslate,
+  ...(dev.batchSeconds ? { batchSeconds: dev.batchSeconds } : {}),
 });
 
 /** helper capture 를 소리 출처로 연다. 저절로 끝나면(장치 빠짐 등) onEnd 로 알린다 */
@@ -444,6 +445,9 @@ session.on('pcm', (chunk) => {
 //    소리 → 기록이름.pcm → 끝내면 .m4a. 모두 그 폴더 안에 (맥 1.1.3 Notes.swift) ──
 
 let writer = null; // 지금 녹음의 기록 파일 (다음 녹음을 시작할 때까지 늦게 온 결과도 여기에 쓴다)
+// 1.4.0: 받아쓰기 세션 id → 그 녹음의 기록 파일. 마지막 1분 묶음 글·번역은 정지 뒤에 오므로, 그사이 새 녹음을 시작해도 원래 기록에 쓴다
+const writers = new Map();
+let starts = 0; // 녹음을 시작한 횟수 ("저장됨" 띠를 늦게 띄울 때 그 사이 새 녹음이 시작됐는지)
 let pcmFile = null;
 const encoding = new Set(); // m4a 로 바꾸는 중인 일 (종료할 때 기다린다)
 
@@ -487,8 +491,11 @@ function encodeLater(pcm) {
 }
 
 session.on('start', () => {
+  starts += 1;
   setState({ saved: Saved.next(state.saved, { event: 'start' }) });
   writer = new notes.Writer(notesDir());
+  writers.set(transcriber.sessionId, writer);
+  for (const id of [...writers.keys()]) if (!transcriber.session(id)) writers.delete(id);
   try {
     pcmFile = new PcmFile(writer.planned.replace(/\.txt$/, '.pcm'));
   } catch (e) {
@@ -501,8 +508,14 @@ session.on('start', () => {
 // 받은 조각 그대로이되, 조용해서 쉬는 동안은 오지 않는다 (LiveSession 'record')
 session.on('record', (chunk) => pcmFile?.write(chunk));
 session.on('stop', () => {
-  // 받아 적은 글이 있을 때만 (없으면 기록이 남지 않는다) — 맥 Transcriber.stop 의 savedSession = writer.url
-  setState({ saved: Saved.next(state.saved, { event: 'stop', written: writer?.path ?? null }) });
+  // 받아 적은 글이 있을 때만 (없으면 기록이 남지 않는다) — 맥 Transcriber.stop 의 savedSession = writer.url.
+  // 1.4.0: 마지막 묶음 글이 줄에 오른 뒤에 띄운다 (짧은 녹음은 정지 순간엔 아직 글이 없다). 그사이 새 녹음을 시작했으면 띄우지 않는다
+  const w = writer;
+  const at = starts;
+  transcriber.sent().then(() => {
+    if (at === starts) setState({ saved: Saved.next(state.saved, { event: 'stop', written: w?.path ?? null }) });
+    reloadSessions();
+  });
   const f = pcmFile;
   pcmFile = null;
   if (f) {
@@ -521,11 +534,21 @@ function wrote() {
     reloadSessions();
   }
 }
-transcriber.on('entry', (e) => { writer?.append(e.original); wrote(); });
-transcriber.on('gap', (e) => { writer?.append(e.original); wrote(); });
+/** 그 줄의 세션 기록 파일 (모르면 지금 것) */
+const writerOf = (s) => (s && writers.get(s.id)) || writer;
+function append(s, line) {
+  const w = writerOf(s);
+  if (!w) return;
+  const had = w.path;
+  w.append(line);
+  if (w === writer) wrote();
+  else if (!had && w.path) reloadSessions(); // 앞 녹음의 첫 줄이 정지 뒤에 왔다
+}
+transcriber.on('entry', (e, s) => append(s, e.original));
+transcriber.on('gap', (e, s) => append(s, e.original));
 // 번역은 원문 바로 아래 줄에 들어가야 해서 파일을 통째로 다시 쓴다 (맥 Writer.rewrite)
-transcriber.on('translated', () => writer?.rewrite(transcriber.entries));
-transcriber.on('times', (times) => { if (writer?.path) notes.saveTimes(times, writer.path); });
+transcriber.on('translated', (_e, s) => writerOf(s)?.rewrite(s?.entries ?? transcriber.entries));
+transcriber.on('times', (times, s) => { const w = writerOf(s); if (w?.path) notes.saveTimes(times, w.path); });
 
 // ── 설명해줘: 화면 찍기 → helper ocr → Groq → 화면 표시 + 설명 카드 (lib/explainer.js, explain-ui.js) ──
 
@@ -1547,6 +1570,8 @@ const selfUpdate = new SelfUpdate({
   dir: path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), UPDATE_DIR_NAME),
   // 녹음 중·방금 끝난 녹음을 m4a 로 바꾸는 중에는 설치하지 않는다 (설치기가 앱을 닫으면 .pcm 이 남는다)
   busy: () => state.listening || state.paused || state.quietPaused || encoding.size > 0,
+  // 1.4.0: 마지막 1분 묶음 글은 정지 뒤에 온다. 설치기가 앱을 닫기 전에 기록에 쓴다 (최대 30초)
+  settle: () => Promise.race([transcriber.sent(), new Promise((r) => setTimeout(r, 30_000))]),
   localExe: dev.updateExe,
   spawn,
   quit: () => {
@@ -1858,16 +1883,17 @@ app.on('before-quit', (e) => {
   explainer.clear();
   screenTx.stop();
   if (!quitting) log.info('앱', `녹음 정리 ${Date.now() - t0}ms`);
-  const waits = [...encoding];
+  // 1.4.0: 정지로 보낸 마지막 1분 묶음 글도 기록에 쓰고 끝낸다
+  const waits = [...encoding, ...(transcriber.busy ? [transcriber.sent()] : [])];
   if (quitting || waits.length === 0) return;
   e.preventDefault();
   quitting = true;
-  log.info('앱', `소리 합치기 기다림 — ${waits.length}개 (최대 30초)`);
+  log.info('앱', `소리 합치기·받아쓰기 기다림 — ${waits.length}개 (최대 30초)`);
   const w0 = Date.now();
   const timeout = new Promise((r) => setTimeout(() => r('timeout'), 30_000));
   Promise.race([Promise.allSettled(waits), timeout]).then((r) => {
-    if (r === 'timeout') log.warn('앱', `소리 합치기 30초 넘김 — .pcm 을 남기고 끝낸다 (다음 실행 때 합친다)`);
-    else log.info('앱', `소리 합치기 끝 ${log.secs(Date.now() - w0)}`);
+    if (r === 'timeout') log.warn('앱', `소리 합치기·받아쓰기 30초 넘김 — 기다리지 않고 끝낸다 (.pcm 은 다음 실행 때 합친다)`);
+    else log.info('앱', `소리 합치기·받아쓰기 끝 ${log.secs(Date.now() - w0)}`);
     app.quit();
   });
 });

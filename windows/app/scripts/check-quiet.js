@@ -34,7 +34,7 @@ const wav = path.join(tmp, 'lecture.wav');
 
 Object.assign(process.env, {
   APPDATA: roaming, LOCALAPPDATA: path.join(tmp, 'Local'), EZRITE_THEME: 'light',
-  EZRITE_FAKE_GROQ: '1', EZRITE_TESTFILE: wav, EZRITE_SPEED: '4', EZRITE_UPDATE_JSON: '{"tag_name":"v0.0.1","assets":[]}',
+  EZRITE_FAKE_GROQ: '1', EZRITE_TESTFILE: wav, EZRITE_SPEED: '4', EZRITE_BATCH_SECONDS: '0.2', EZRITE_UPDATE_JSON: '{"tag_name":"v0.0.1","assets":[]}',
 });
 
 const { app, BrowserWindow } = require('electron');

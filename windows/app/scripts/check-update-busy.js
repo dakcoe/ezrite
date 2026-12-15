@@ -33,7 +33,7 @@ const RELEASE = {
   assets: [{ name: 'Ezrite-Setup-9.9.9.exe', size: 17, browser_download_url: 'https://github.com/dakcoe/ezrite/releases/download/v9.9.9/Ezrite-Setup-9.9.9.exe' }],
 };
 Object.assign(process.env, {
-  APPDATA: roaming, LOCALAPPDATA: path.join(tmp, 'Local'), EZRITE_THEME: 'light', EZRITE_FAKE_GROQ: '1', EZRITE_TESTFILE: wav, EZRITE_SPEED: '4',
+  APPDATA: roaming, LOCALAPPDATA: path.join(tmp, 'Local'), EZRITE_THEME: 'light', EZRITE_FAKE_GROQ: '1', EZRITE_TESTFILE: wav, EZRITE_SPEED: '4', EZRITE_BATCH_SECONDS: '0.2',
   EZRITE_UPDATE_JSON: JSON.stringify(RELEASE), EZRITE_UPDATE_EXE: exe,
 });
 

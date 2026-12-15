@@ -23,7 +23,7 @@ const NOISE_FLOOR_MIN = f32(1e-4); // 완전 무음에서 문턱이 0 으로 붙
 const NOISE_DOWN = f32(0.3);
 const NOISE_UP = f32(0.0003); // 시상수 약 100초
 
-// Groq 무료 한도(분당 20회)를 넘지 않도록 짧은 말은 뭉친다
+// 짧은 말은 뭉쳐 발화를 6~12초로 (1.4.0 부터 발화를 다시 1분 안쪽 묶음으로 모아 보낸다: lib/transcriber.js)
 const SHORT_SILENCE = 0.8; // 이만큼 조용하면 끊는다 (MIN_CHUNK 이상 모였을 때)
 const LONG_SILENCE = 2.0; // 이만큼 조용하면 짧아도 끊는다
 const MIN_CHUNK = 6.0;

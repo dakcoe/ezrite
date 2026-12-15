@@ -41,7 +41,7 @@ fs.writeFileSync(path.join(roaming, 'Ezrite', 'notes', 'secret.m4a'), 'x');
 
 Object.assign(process.env, {
   APPDATA: roaming, LOCALAPPDATA: path.join(tmp, 'Local'), EZRITE_THEME: process.env.EZRITE_THEME || 'light',
-  EZRITE_FAKE_GROQ: '1', EZRITE_TESTFILE: wav, EZRITE_SPEED: '2', EZRITE_UPDATE_JSON: '{"tag_name":"v0.0.1","assets":[]}',
+  EZRITE_FAKE_GROQ: '1', EZRITE_TESTFILE: wav, EZRITE_SPEED: '2', EZRITE_BATCH_SECONDS: '0.2', EZRITE_FAKE_GROQ_MS: '0', EZRITE_UPDATE_JSON: '{"tag_name":"v0.0.1","assets":[]}',
 });
 
 const { app, BrowserWindow } = require('electron');
@@ -86,6 +86,10 @@ app.whenReady().then(async () => {
     const name = path.basename(folder);
     const m4a = path.join(folder, `${name}.m4a`);
     r.name = name;
+    // 끝내자마자 지난 기록에서 연다 (m4a 를 만드는 중일 때). 1.4.0 부터 "저장됨" 띠는 마지막 1분 묶음 글이 줄에 오른 뒤에 떠서
+    // 띠를 누를 무렵엔 짧은 녹음의 m4a 가 이미 있다 — 그래서 "m4a 전에 열기" 는 띠가 아니라 여기서 본다
+    r.m4aAtOpen = fs.existsSync(m4a);
+    await main.executeJavaScript(`window.ezrite.history.open(${JSON.stringify(firstTxt)})`);
     r.popupBanner = await until(() => bannerOf(popup), 5000);
     r.mainBanner = await until(() => bannerOf(main), 5000);
 
@@ -109,8 +113,7 @@ app.whenReady().then(async () => {
       }
     }
 
-    // [기록 보기] 를 끝내자마자 누른다 (m4a 를 만드는 중일 때) → 전체 창 지난 기록에서 그 기록, 띠는 내려간다
-    r.m4aAtOpen = fs.existsSync(m4a);
+    // [기록 보기] → 전체 창 지난 기록에서 그 기록, 띠는 내려간다
     await popup.executeJavaScript("document.querySelector('.saved-banner .btn.primary').click()");
     await wait(300);
     r.bannerAfterOpen = { popup: await bannerOf(popup), main: await bannerOf(main) };

@@ -5,7 +5,7 @@ require('./guard'); // 오류가 나도 화면에 창을 띄우지 않고 종료
 //   npx electron scripts/check-applog.js   → 결과 JSON 한 줄, 하나라도 틀리면 종료 코드 1
 // test/applog-ui.test.js 가 부른다. 확인하는 것:
 //   [녹음] 시작(출처·마이크 섞기·언어·자동 번역·조용하면 쉬기) · 누른 곳(팝업) · 일시정지 · 캡처 멈춤 걸린 시간
-//   [앱] 종료 시작(일시정지 중) → 녹음 정리 → 끝냄(녹음 초·줄 수·보내는 중) → [소리 파일] 닫음 → 소리 합치기 기다림 → 끝 → 기록 닫음
+//   [앱] 종료 시작(일시정지 중) → 녹음 정리 → 끝냄(녹음 초·줄 수·보내는 중) → [소리 파일] 닫음 → 소리 합치기·받아쓰기 기다림 → 끝 → 기록 닫음
 //   받아 적은 글은 한 글자도 남지 않는다 (가짜 Groq 가 준 문장이 기록 파일에 없다)
 const fs = require('node:fs');
 const os = require('node:os');
@@ -35,7 +35,7 @@ const wav = path.join(tmp, 'speech.wav');
 }
 
 Object.assign(process.env, {
-  APPDATA: roaming, LOCALAPPDATA: local, EZRITE_FAKE_GROQ: '1', EZRITE_TESTFILE: wav, EZRITE_SPEED: '2',
+  APPDATA: roaming, LOCALAPPDATA: local, EZRITE_FAKE_GROQ: '1', EZRITE_TESTFILE: wav, EZRITE_SPEED: '2', EZRITE_BATCH_SECONDS: '0.2',
   EZRITE_UPDATE_JSON: '{"tag_name":"v0.0.1","assets":[]}',
 });
 delete process.env.NODE_TEST_CONTEXT; // node --test 아래에서도 이 시험은 기록을 켠다
@@ -72,7 +72,7 @@ function finish() {
     const idx = (re) => body.findIndex((l) => re.test(l));
     out.lines = body.filter((l) => !/\[(시스템|업데이트)\]/.test(l));
     const order = [/^INFO \[앱\] 종료 시작 — 일시정지 중/, /^INFO \[녹음\] 끝냄 — 녹음 \d+\.\d초, 줄 \d+개, 보내는 중 \d+개/, /^INFO \[소리 파일\] 닫음 — 소리 \d+\.\d초/,
-      /^INFO \[앱\] 녹음 정리 \d+ms/, /^INFO \[앱\] 소리 합치기 기다림 — 1개/, /^INFO \[소리 파일\] 조각 합침\(m4a\)/, /^INFO \[앱\] 소리 합치기 끝/, /^INFO \[앱\] 기록 닫음/]
+      /^INFO \[앱\] 녹음 정리 \d+ms/, /^INFO \[앱\] 소리 합치기·받아쓰기 기다림 — [12]개/, /^INFO \[소리 파일\] 조각 합침\(m4a\)/, /^INFO \[앱\] 소리 합치기·받아쓰기 끝/, /^INFO \[앱\] 기록 닫음/]
       .map(idx);
     out.order = order;
     // 가짜 Groq 가 받아 적은 문장: 기록에 없어야 한다

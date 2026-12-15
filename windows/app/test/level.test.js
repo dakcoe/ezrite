@@ -29,6 +29,7 @@ function fakeTranscriber() {
   t.entries = [];
   t.startSession = () => {};
   t.enqueue = () => {};
+  t.flush = () => Promise.resolve();
   t.addGap = () => {};
   return t;
 }

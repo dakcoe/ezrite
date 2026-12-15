@@ -105,7 +105,7 @@ class LiveSession extends EventEmitter {
     return this.state.recordedBefore + ran;
   }
 
-  /** 끝내기. 모으던 마지막 발화는 그대로 보낸다 (보낸 결과는 멈춘 뒤에도 줄로 붙는다) */
+  /** 끝내기. 모으던 마지막 발화·묶음은 그대로 보낸다 (보낸 결과는 멈춘 뒤에도 그 녹음의 줄로 붙는다) */
   stop() {
     if (!this.state.listening) return;
     const secs = this.recordedSeconds();
@@ -166,9 +166,10 @@ class LiveSession extends EventEmitter {
     if (!this.state.listening) return;
     this.args = args;
     log.info('녹음', `출처 바꿈 — ${args?.pid ? '프로그램' : '마이크'}${withMic ? ' + 마이크' : ''}${this.state.paused ? ' (일시정지 중)' : ''}`);
+    // 1.4.0: 앞 출처를 먼저 멈춰 마지막 발화까지 묶음으로 보낸 뒤 자리 줄 (그 글 아래에 쓰인다)
+    if (!this.state.paused) this.close();
     this.transcriber.addGap(gap.sourceChanged(this.clock(), label, withMic));
     if (this.state.paused) return;
-    this.close();
     try {
       this.open();
     } catch (e) {
@@ -215,6 +216,8 @@ class LiveSession extends EventEmitter {
     c.handle?.stop();
     // 블록이 안 된 마지막 나머지도 record 로 파일에 쓴다 (쉬는 중이면 쓰지 않는다). 그래서 capture 를 비우기 전에
     c.vad.finish();
+    // 1.4.0: VAD 가 모으던 꼬리까지 묶음에 들어갔으니 모으던 묶음을 보낸다 (일시정지·정지·출처 바꿈·끊김)
+    this.transcriber.flush();
     log.info('녹음', `캡처 멈춤 ${Date.now() - t0}ms`);
     this.capture = null;
     this.offset = c.vad.startOffset + c.vad.written / SAMPLE_RATE;

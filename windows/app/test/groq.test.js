@@ -389,24 +389,10 @@ test('chat: JSON 을 시켰는데 거절된 원문(failed_generation)은 lenient
   await assert.rejects(noFormat.c.chat({ model: 'm' }, KEY), { message: 'Groq 오류 400: json_validate_failed' });
 });
 
-test('probeLimits: 채팅 3모델(1토큰)과 whisper 2모델(0.3초 무음)에 한 번씩, 실패는 무시', async () => {
-  const { c, fetch } = client([json({}, 500), json({}), json({}), segs([]), new Error('x')]);
-  await c.probeLimits();
-  assert.equal(fetch.calls.length, 5);
-  const chat = fetch.calls.slice(0, 3).map((x) => JSON.parse(x.init.body));
-  assert.deepEqual(chat.map((b) => b.model), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']);
-  assert.ok(chat.every((b) => b.max_tokens === 1));
-  const wav = fields(fetch.calls[3].init.body);
-  assert.equal(wav.model, 'whisper-large-v3');
-  assert.equal(fields(fetch.calls[4].init.body).model, 'whisper-large-v3-turbo');
-  // 4800 샘플 = 9600 바이트 + 헤더 44
-  assert.ok(Buffer.from(fetch.calls[3].init.body).toString('latin1').includes('RIFF'));
-});
-
-test('probeLimits: 키가 없으면 아무것도 보내지 않는다', async () => {
-  const { c, fetch } = client([], { noKey: true });
-  await c.probeLimits();
-  assert.equal(fetch.calls.length, 0);
+// 1.4.0 (맥과 같다): 켤 때 한도 알아보기 요청(채팅 3모델 1토큰·whisper 2모델 무음)은 하루 100번 체계에서 5번씩 빠져 지웠다.
+// 한도 막대는 기능을 쓸 때 받은 응답 머리글로만 채운다
+test('켤 때 한도 알아보기 요청(probeLimits)은 없다', () => {
+  assert.equal(typeof GroqClient.prototype.probeLimits, 'undefined');
 });
 
 test('생성자: fetch 를 주지 않으면 전역 fetch, getKey 는 필수', () => {
